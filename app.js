@@ -124,7 +124,7 @@ const IKONY = {
   kalendarz: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
   realizacje: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="M21 17l-5-5-8 7"/>',
   cennik: '<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.5"/>'};
-const MENU = [["pulpit", "Pulpit"], ["klienci", "Klienci"], ["oferty", "Oferty", 1], ["kalendarz", "Kalendarz", 1], ["realizacje", "Realizacje", 1], ["cennik", "Cennik", 1]];
+const MENU = [["pulpit", "Pulpit"], ["klienci", "Klienci"], ["oferty", "Oferty"], ["kalendarz", "Kalendarz", 1], ["realizacje", "Realizacje", 1], ["cennik", "Cennik", 1]];
 function uruchomPanel() {
   const em = esc(claims().email || "");
   $("#ekran").innerHTML = `<div class="app"><nav class="side" aria-label="Menu główne">
@@ -164,12 +164,13 @@ function rysuj() {
   const m = $("#main"); if (!m) return;
   if (widok === "pulpit") m.innerHTML = pulpit();
   else if (widok === "klienci") m.innerHTML = klienci();
+  else if (widok === "oferty") m.innerHTML = ofertaId ? kartaOferty() : listaOfert();
   else m.innerHTML = `<div class="head"><div><h1>${esc(MENU.find(x => x[0] === widok)[1])}</h1><p>Moduł w przygotowaniu</p></div></div><div class="card soon"><h2>Wkrótce</h2><p class="note" style="font-size:15px">${OPISY[widok]}</p></div>`;
   document.querySelectorAll("#nav a").forEach(a => a.dataset.v === widok ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
 }
 async function trasa(pobierz) {
   const h = location.hash.slice(1); widok = MENU.some(x => x[0] === h) ? h : "pulpit";
-  if (pobierz) { try { await pobierzKlientow(); } catch (e) { pokaz(e.message); } }
+  if (pobierz) { try { await pobierzKlientow(); if (widok === "oferty") await pobierzOferty(); } catch (e) { pokaz(e.message); } }
   rysuj();
 }
 
@@ -251,10 +252,228 @@ document.addEventListener("click", e => {
 });
 document.addEventListener("input", e => { if (e.target.id === "szukaj") { szukaj = e.target.value; const p = e.target.selectionStart; rysuj(); const s = $("#szukaj"); s.focus(); s.setSelectionRange(p, p); } });
 document.addEventListener("keydown", e => { if (e.key === "Escape") zamknij(); });
-window.addEventListener("hashchange", () => trasa(false));
-const odswiezJesliWidoczny = () => { if (S && $("#main") && document.visibilityState === "visible" && !$("#sheet").classList.contains("on")) trasa(true); };
+window.addEventListener("hashchange", () => { ofertaId = null; trasa(true); });
+const odswiezJesliWidoczny = () => { if (S && $("#main") && document.visibilityState === "visible" && !$("#sheet").classList.contains("on") && !ofertaId) trasa(true); };
 document.addEventListener("visibilitychange", odswiezJesliWidoczny);
 setInterval(odswiezJesliWidoczny, 30000);
+
+
+// ================================================================ MODUL OFERT
+// Wszystkie ceny, VAT, wartosci i sumy liczy baza: przelicz_oferte() (koszt zakupu + regula cenowa, reguly VAT
+// zalezne od typu budynku i metrazu). Panel zapisuje tylko to, na co pozwalaja uprawnienia kolumn i RLS
+// (oferty i pozycje tylko w statusie 'szkic', zapis tylko z MFA). Usuwania pozycji baza nie dopuszcza.
+let O = [], ofertaId = null, OBI = [], POZ = [], PROD = null, USL = null;
+const STATUS = { szkic: "Szkic", do_zatwierdzenia: "Do zatwierdzenia", zatwierdzona: "Zatwierdzona", wyslana: "Wysłana", zaakceptowana: "Zaakceptowana", odrzucona: "Odrzucona", wygasla: "Wygasła" };
+const TYP_BUD = { dom_jednorodzinny: "Dom jednorodzinny", lokal_mieszkalny: "Lokal mieszkalny", budynek_mieszany: "Budynek mieszany", lokal_uzytkowy: "Lokal użytkowy", inny: "Inny" };
+const RODZ = { material: "Materiał", urzadzenie: "Urządzenie", robocizna: "Robocizna", robocizna_ryczalt: "Ryczałt", urzadzenie_klienta: "Urządzenie klienta", inne: "Inne" };
+const VAT_PROC = { "23": 23, "8": 8, "5": 5, "0": 0, zw: 0 };
+const zl = v => v == null || v === "" ? "–" : Number(v).toLocaleString("pl-PL", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " zł";
+const liczba = v => Number(v).toLocaleString("pl-PL", { maximumFractionDigits: 3 });
+const nazwaKlienta = id => { const k = K.find(x => String(x.id) === String(id)); return k ? nazwa(k) : "klient nr " + id; };
+const ofertaAkt = () => O.find(o => String(o.id) === String(ofertaId));
+const edytowalna = () => aal2() && (ofertaAkt() || {}).status === "szkic";
+
+async function pobierzOferty() {
+  O = (await zapytanie("/rest/v1/oferty?select=id,numer,klient_id,obiekt_id,typ_oferty,tytul,status,data_oferty,wazna_do,warunki,suma_netto,suma_vat,suma_brutto,ma_blokady,robocze,created_at") || [])
+      .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+  if (ofertaId) await pobierzSzczegoly();
+}
+async function pobierzSlowniki() {
+  if (!PROD) PROD = (await zapytanie("/rest/v1/produkty?select=id,nazwa,rodzaj,jm_bazowa,czy_do_ofert,aktywny") || []).filter(p => p.aktywny && p.czy_do_ofert).sort((a, b) => a.nazwa.localeCompare(b.nazwa, "pl"));
+  if (!USL) USL = (await zapytanie("/rest/v1/uslugi?select=id,nazwa,jm,cena_netto,norma_rbh,kategoria,aktywny") || []).filter(u => u.aktywny).sort((a, b) => a.nazwa.localeCompare(b.nazwa, "pl"));
+}
+async function pobierzSzczegoly() {
+  const of = ofertaAkt(); if (!of) return;
+  POZ = (await zapytanie(`/rest/v1/oferty_pozycje?select=*&oferta_id=eq.${encodeURIComponent(of.id)}`) || []).sort((a, b) => a.lp - b.lp);
+  OBI = await zapytanie(`/rest/v1/obiekty?select=*&klient_id=eq.${encodeURIComponent(of.klient_id)}`) || [];
+}
+async function otworzOferte(id) { ofertaId = id; try { await pobierzSlowniki(); await pobierzSzczegoly(); } catch (e) { pokaz(e.message); } rysuj(); window.scrollTo(0, 0); }
+
+const przyciskNowaOferta = () => `<button class="btn p" data-nowa-oferta ${aal2() ? "" : "disabled title=\"Wymaga kodu MFA\""}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14M5 12h14"/></svg>Nowa oferta</button>`;
+function listaOfert() {
+  return `${pasekMfa()}<div class="head"><div><h1>Oferty</h1><p>${O.length} ofert · ceny liczy baza HYDMAR (koszt zakupu + narzut, VAT według reguł)</p></div>${przyciskNowaOferta()}</div>
+  <div class="card list"><div class="lh lh-of"><span>Numer</span><span>Klient i tytuł</span><span>Status</span><span>Brutto</span></div>
+  ${O.map(o => `<button class="row row-of" data-oferta="${esc(o.id)}"><span class="c nr">${esc(o.numer)}</span><span class="who"><b>${esc(nazwaKlienta(o.klient_id))}</b><small>${esc(o.tytul)} · ${esc(o.data_oferty)}</small></span><span class="tag ${o.ma_blokady ? "n" : ""}">${esc(STATUS[o.status] || o.status)}${o.ma_blokady && o.status === "szkic" ? " · do uzupełnienia" : ""}</span><span class="kw">${zl(o.suma_brutto)}</span></button>`).join("") || `<div class="empty">Brak ofert. Utwórz pierwszą.</div>`}</div>
+  <p class="note" style="margin-top:12px">Baza HYDMAR TEST – dane fikcyjne. Pozycji nie da się usuwać (zasada bazy); błędną pozycję popraw albo ustaw jej ilość.</p>`;
+}
+
+function podsumowanie() {
+  const ok = POZ.filter(p => p.status_pozycji === "ok");
+  let koszt = 0, kosztNieznany = 0, netto = 0;
+  for (const p of ok) {
+    netto += Number(p.wartosc_netto || 0);
+    if (p.koszt_netto_jm == null) kosztNieznany++; else koszt += Number(p.koszt_netto_jm) * Number(p.ilosc);
+  }
+  const zysk = netto - koszt, marza = netto > 0 ? 100 * zysk / netto : 0;
+  return { netto, koszt, zysk, marza, kosztNieznany, blokady: POZ.filter(p => p.status_pozycji && p.status_pozycji !== "ok"), nieprzeliczone: POZ.filter(p => !p.status_pozycji) };
+}
+function kartaOferty() {
+  const of = ofertaAkt(); if (!of) return `<div class="empty">Nie znaleziono oferty.</div>`;
+  const ob = OBI.find(o => String(o.id) === String(of.obiekt_id)) || {};
+  const sp = podsumowanie(), ed = edytowalna();
+  const sekcje = [...new Set(POZ.map(p => p.sekcja))];
+  const wiersz = p => `<button class="row row-poz" data-poz="${esc(p.id)}" ${ed ? "" : "data-tylko-podglad"}><span class="c nr">${esc(p.lp)}</span>
+    <span class="who"><b>${esc(p.nazwa_dla_klienta)}</b><small>${esc(RODZ[p.rodzaj] || p.rodzaj)} · ${liczba(p.ilosc)} ${esc(p.jm)} × ${zl(p.cena_netto_jm)} netto · VAT ${p.stawka_vat ? esc(p.stawka_vat) + "%" : "?"}${p.koszt_netto_jm != null ? " · koszt " + zl(Number(p.koszt_netto_jm) * Number(p.ilosc)) : ""}</small>
+    ${(p.ostrzezenia || []).length ? `<small class="ostrz">${p.ostrzezenia.map(esc).join(" ")}</small>` : ""}</span>
+    <span class="tag ${p.status_pozycji === "ok" ? "" : "n"}">${p.status_pozycji === "ok" ? "OK" : esc((p.status_pozycji || "do przeliczenia").replace(/_/g, " "))}</span><span class="kw">${zl(p.wartosc_netto)}</span></button>`;
+  return `${pasekMfa()}<p style="margin:0 0 10px"><a href="#oferty" data-wroc style="color:var(--cu2);font-weight:600">← Wszystkie oferty</a></p>
+  <div class="head"><div><h1>${esc(of.tytul)}</h1><p>${esc(of.numer)} · ${esc(nazwaKlienta(of.klient_id))} · ${esc(STATUS[of.status] || of.status)} · ważna do ${esc(of.wazna_do)}</p></div>
+  <div class="akcje">${ed ? `<button class="btn" data-przelicz>Przelicz</button><button class="btn p" data-poz-dodaj><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14M5 12h14"/></svg>Dodaj pozycję</button>` : ""}<button class="btn" data-drukuj>PDF / drukuj</button></div></div>
+  <div class="figs"><div class="card fig1 hero"><span>Cena dla klienta (brutto)</span><b>${zl(of.suma_brutto)}</b><small>netto ${zl(of.suma_netto)} · VAT ${zl(of.suma_vat)}</small></div>
+   <div class="card fig1"><span>Przewidywany zysk</span><b style="color:${sp.zysk < 0 ? "var(--warn)" : "inherit"}">${zl(sp.zysk)}</b><small>marża ${sp.marza.toFixed(1)}% · koszt ${zl(sp.koszt)}${sp.kosztNieznany ? ` · ${sp.kosztNieznany} poz. bez kosztu` : ""}</small></div>
+   <div class="card fig1"><span>Obiekt</span><b style="font-size:20px">${esc(TYP_BUD[ob.typ_budynku] || "–")}</b><small>${[ob.adres, ob.powierzchnia_m2 ? ob.powierzchnia_m2 + " m²" : "", of.typ_oferty === "montaz" ? "montaż" : "sprzedaż materiału"].filter(Boolean).map(esc).join(" · ")}</small></div></div>
+  ${sp.blokady.length || sp.nieprzeliczone.length ? `<div class="pasek"><span><b>Do uzupełnienia przed wysłaniem:</b> ${sp.blokady.length} poz. wymaga decyzji${sp.nieprzeliczone.length ? `, ${sp.nieprzeliczone.length} nieprzeliczonych – kliknij Przelicz` : ""}. Pozycje z problemem nie wchodzą do sumy.</span></div>` : ""}
+  ${sekcje.map(sek => `<h2 class="sek">${esc(sek)}</h2><div class="card list">${POZ.filter(p => p.sekcja === sek).map(wiersz).join("")}</div>`).join("") || `<div class="card empty">Brak pozycji. ${ed ? "Dodaj pierwszą pozycję." : ""}</div>`}
+  <p class="note" style="margin-top:12px">Ceny netto i koszty widzisz tylko Ty. Wydruk dla klienta pokazuje ceny brutto. ${ed ? "Kliknij pozycję, aby ją poprawić." : "Oferta tylko do odczytu (status inny niż szkic albo brak kodu MFA)."}</p>`;
+}
+
+function formularzOferty() {
+  const kl = [...K].sort((a, b) => nazwa(a).localeCompare(nazwa(b), "pl"));
+  const za14 = new Date(Date.now() + 14 * 864e5); const d = za14.getFullYear() + "-" + String(za14.getMonth() + 1).padStart(2, "0") + "-" + String(za14.getDate()).padStart(2, "0");
+  otworz("Nowa oferta", `<form class="fl" id="form-of" novalidate>
+   <label>Klient *<select id="o-klient"><option value="">— wybierz —</option>${kl.map(k => `<option value="${esc(k.id)}">${esc(nazwa(k))}${k.adres ? " · " + esc(k.adres) : ""}</option>`).join("")}</select></label>
+   <label>Tytuł oferty *<input id="o-tytul" placeholder="np. Wymiana kotła i kotłownia"></label>
+   <div class="g2"><label>Rodzaj<select id="o-typ"><option value="montaz">Montaż (usługa z materiałem)</option><option value="sprzedaz_materialu">Sprzedaż materiału</option></select></label>
+   <label>Ważna do<input id="o-wazna" type="date" value="${d}"></label></div>
+   <fieldset class="fs"><legend>Obiekt (potrzebny do VAT)</legend>
+   <label>Adres obiektu<input id="o-adres" placeholder="ulica, miejscowość"></label>
+   <div class="g2"><label>Typ budynku *<select id="o-bud">${Object.entries(TYP_BUD).map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select></label>
+   <label>Powierzchnia (m²)<input id="o-m2" type="number" inputmode="decimal" min="1" step="0.1"></label></div></fieldset>
+   <p class="err" id="blad" hidden></p></form>`,
+   `<button class="btn" data-close>Anuluj</button><button class="btn p" id="o-zapisz">Utwórz ofertę</button>`);
+  $("#o-klient").onchange = () => { const k = K.find(x => String(x.id) === $("#o-klient").value); if (k && !$("#o-adres").value) $("#o-adres").value = k.adres || ""; };
+  $("#o-zapisz").onclick = zapiszOferte;
+}
+async function zapiszOferte() {
+  const b = $("#blad"), v = id => $("#" + id).value.trim();
+  const klient = v("o-klient"), tytul = v("o-tytul"), m2 = v("o-m2");
+  const bledy = []; if (!klient) bledy.push("Wybierz klienta."); if (tytul.length < 3) bledy.push("Podaj tytuł.");
+  if (m2 && !(Number(m2) > 0)) bledy.push("Powierzchnia musi być dodatnia.");
+  if (bledy.length) { b.textContent = bledy.join(" "); b.hidden = false; return; }
+  const p = $("#o-zapisz"); p.disabled = true; p.textContent = "Tworzenie…";
+  try {
+    await zapytanie("/rest/v1/obiekty", { metoda: "POST", body: { klient_id: Number(klient), adres: v("o-adres") || null, typ_budynku: v("o-bud"), powierzchnia_m2: m2 ? Number(m2) : null }, naglowki: { Prefer: "return=minimal" } });
+    const obiekty = await zapytanie(`/rest/v1/obiekty?select=id&klient_id=eq.${encodeURIComponent(klient)}`) || [];
+    const obiekt = Math.max(...obiekty.map(o => Number(o.id)));
+    const t = new Date(), pref = `HT/${t.getFullYear()}/${String(t.getMonth() + 1).padStart(2, "0")}/`;
+    await pobierzOferty();
+    let nr = O.filter(o => String(o.numer).startsWith(pref)).length + 1, numer;
+    for (let proba = 0; proba < 5; proba++, nr++) {
+      numer = pref + String(nr).padStart(3, "0");
+      try { await zapytanie("/rest/v1/oferty", { metoda: "POST", body: { numer, klient_id: Number(klient), obiekt_id: obiekt, typ_oferty: v("o-typ"), tytul, wazna_do: v("o-wazna") || null }, naglowki: { Prefer: "return=minimal" } }); break; }
+      catch (e) { if (e.status !== 409 || proba === 4) throw e; }
+    }
+    await pobierzOferty();
+    const nowa = O.find(o => o.numer === numer);
+    zamknij(); pokaz(`Utworzono ofertę ${numer}`);
+    if (nowa) await otworzOferte(nowa.id); else rysuj();
+  } catch (e) { b.textContent = e.message; b.hidden = false; p.disabled = false; p.textContent = "Utwórz ofertę"; }
+}
+
+function formularzPozycji(poz) {
+  const nowa = !poz; poz = poz || { rodzaj: "material", ilosc: 1, sekcja: [...new Set(POZ.map(p => p.sekcja))].pop() || "Materiały" };
+  const sekcje = [...new Set(["Kotłownia", "Instalacja", "Materiały", "Robocizna", ...POZ.map(p => p.sekcja)])];
+  otworz(nowa ? "Nowa pozycja" : "Pozycja " + poz.lp, `<form class="fl" id="form-poz" novalidate>
+   <label>Rodzaj<select id="p-rodzaj" ${nowa ? "" : "disabled"}>${["material", "urzadzenie", "robocizna", "robocizna_ryczalt", "urzadzenie_klienta"].map(r => `<option value="${r}" ${poz.rodzaj === r ? "selected" : ""}>${RODZ[r]}</option>`).join("")}</select></label>
+   <div id="p-prod-w"><label>Produkt z kartoteki *<input id="p-szukaj" placeholder="Szukaj: kocioł, zawór, miedź…" autocomplete="off"></label>
+     <select id="p-prod" size="6" class="lista-wyb"></select></div>
+   <div id="p-usl-w"><label>Usługa z cennika *<select id="p-usl">${(USL || []).map(u => `<option value="${esc(u.id)}" ${String(poz.usluga_id) === String(u.id) ? "selected" : ""}>${esc(u.nazwa)} – ${zl(u.cena_netto)}/${esc(u.jm)} netto</option>`).join("")}</select></label></div>
+   <div id="p-naz-w"><label>Nazwa dla klienta *<input id="p-nazwa" value="${esc(poz.nazwa_dla_klienta || "")}"></label></div>
+   <div class="g2"><label>Ilość *<input id="p-ilosc" type="number" inputmode="decimal" min="0.001" step="any" value="${esc(poz.ilosc)}"></label>
+     <label>Jednostka<input id="p-jm" value="${esc(poz.jm || "")}" readonly></label></div>
+   <div id="p-rycz-w" class="g2"><label>Kwota ryczałtu netto *<input id="p-cena" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(poz.cena_reczna_netto ?? "")}"></label>
+     <label>Szacowane roboczogodziny<input id="p-rbh" type="number" inputmode="decimal" min="0" step="0.5" value="${esc(poz.plan_rbh ?? "")}"></label></div>
+   <div id="p-reczna-w"><label>Cena ręczna netto (opcjonalnie, zamiast narzutu)<input id="p-reczna" type="number" inputmode="decimal" min="0" step="0.01" value="${poz.rodzaj !== "robocizna_ryczalt" ? esc(poz.cena_reczna_netto ?? "") : ""}"></label></div>
+   <label>Sekcja oferty<input id="p-sekcja" list="p-sekcje" value="${esc(poz.sekcja)}"><datalist id="p-sekcje">${sekcje.map(x => `<option value="${esc(x)}">`).join("")}</datalist></label>
+   <p class="err" id="blad" hidden></p></form>`,
+   `<button class="btn" data-close>Anuluj</button><button class="btn p" id="p-zapisz">${nowa ? "Dodaj i przelicz" : "Zapisz i przelicz"}</button>`);
+  const rysujProd = () => { const q = $("#p-szukaj").value.trim().toLowerCase(), r = $("#p-rodzaj").value;
+    $("#p-prod").innerHTML = (PROD || []).filter(p => (r === "urzadzenie" ? p.rodzaj === "urzadzenie" : p.rodzaj !== "urzadzenie") && (!q || p.nazwa.toLowerCase().includes(q)))
+      .slice(0, 60).map(p => `<option value="${esc(p.id)}" ${String(poz.produkt_id) === String(p.id) ? "selected" : ""}>${esc(p.nazwa)} (${esc(p.jm_bazowa)})</option>`).join(""); };
+  const ustawJm = () => { const r = $("#p-rodzaj").value;
+    if (r === "material" || r === "urzadzenie") { const p = (PROD || []).find(x => String(x.id) === $("#p-prod").value); if (p) { $("#p-jm").value = p.jm_bazowa; if (nowa || !$("#p-nazwa").value) $("#p-nazwa").value = p.nazwa.replace(/\s*\(FIKCYJN[AYE]\)/i, ""); } }
+    else if (r === "robocizna") { const u = (USL || []).find(x => String(x.id) === $("#p-usl").value); if (u) { $("#p-jm").value = u.jm; if (nowa || !$("#p-nazwa").value) $("#p-nazwa").value = u.nazwa; } }
+    else { $("#p-jm").value = r === "robocizna_ryczalt" ? "ryczalt" : "szt";
+      if (!$("#p-nazwa").value) $("#p-nazwa").value = r === "robocizna_ryczalt" ? "Robocizna – ryczałt" : "Urządzenie klienta (montaż)"; } };
+  const tryb = () => { const r = $("#p-rodzaj").value, mat = r === "material" || r === "urzadzenie";
+    $("#p-prod-w").hidden = !mat; $("#p-usl-w").hidden = r !== "robocizna"; $("#p-rycz-w").hidden = r !== "robocizna_ryczalt"; $("#p-reczna-w").hidden = !mat;
+    if (mat) rysujProd(); ustawJm(); };
+  $("#p-rodzaj").onchange = tryb; $("#p-szukaj").oninput = rysujProd; $("#p-prod").onchange = ustawJm; $("#p-usl").onchange = ustawJm;
+  tryb();
+  $("#p-zapisz").onclick = () => zapiszPozycje(poz, nowa);
+}
+async function zapiszPozycje(poz, nowa) {
+  const b = $("#blad"), v = id => $("#" + id).value.trim(), r = $("#p-rodzaj").value, bledy = [];
+  const w = { sekcja: v("p-sekcja") || "Pozycje", rodzaj: r, nazwa_dla_klienta: v("p-nazwa"), ilosc: Number(v("p-ilosc")), jm: v("p-jm"),
+              produkt_id: null, usluga_id: null, cena_reczna_netto: null, plan_rbh: null };
+  if (r === "material" || r === "urzadzenie") { w.produkt_id = Number(v("p-prod")) || null; if (!w.produkt_id) bledy.push("Wybierz produkt z listy."); if (v("p-reczna")) w.cena_reczna_netto = Number(v("p-reczna")); }
+  if (r === "robocizna") { w.usluga_id = Number(v("p-usl")) || null; if (!w.usluga_id) bledy.push("Wybierz usługę."); }
+  if (r === "robocizna_ryczalt") { if (!(Number(v("p-cena")) > 0)) bledy.push("Podaj kwotę ryczałtu."); w.cena_reczna_netto = Number(v("p-cena")) || null; w.plan_rbh = v("p-rbh") ? Number(v("p-rbh")) : null; }
+  if (!(w.ilosc > 0)) bledy.push("Ilość musi być większa od zera.");
+  if (w.nazwa_dla_klienta.length < 2) bledy.push("Podaj nazwę dla klienta.");
+  if (!w.jm) bledy.push("Brak jednostki.");
+  if (bledy.length) { b.textContent = bledy.join(" "); b.hidden = false; return; }
+  const p = $("#p-zapisz"); p.disabled = true; p.textContent = "Zapisywanie…";
+  try {
+    if (nowa) await zapytanie("/rest/v1/oferty_pozycje", { metoda: "POST", body: { oferta_id: ofertaId, lp: Math.max(0, ...POZ.map(x => x.lp)) + 1, ...w }, naglowki: { Prefer: "return=minimal" } });
+    else { const { rodzaj, ...zm } = w; const z = await zapytanie(`/rest/v1/oferty_pozycje?id=eq.${encodeURIComponent(poz.id)}&select=id`, { metoda: "PATCH", body: zm, naglowki: { Prefer: "return=representation" } });
+      if (!Array.isArray(z) || z.length !== 1) throw new Error("Baza nie zapisała zmiany (oferta nie jest szkicem albo brak kodu MFA)."); }
+    await przelicz(); zamknij(); pokaz(nowa ? "Dodano pozycję i przeliczono ofertę." : "Zapisano i przeliczono.");
+  } catch (e) { b.textContent = e.message; b.hidden = false; p.disabled = false; p.textContent = nowa ? "Dodaj i przelicz" : "Zapisz i przelicz"; }
+}
+async function przelicz() {
+  await zapytanie("/rest/v1/rpc/przelicz_oferte", { metoda: "POST", body: { p_oferta_id: Number(ofertaId) } });
+  await pobierzOferty(); rysuj();
+}
+function oknoVat(poz) {
+  otworz("Decyzja VAT – poz. " + poz.lp, `<form class="fl" novalidate><p class="info" style="margin:0">${esc(poz.vat_uzasadnienie || "Reguła VAT wymaga Twojej decyzji.")}</p>
+   <label>Stawka VAT<select id="v-st"><option value="8">8%</option><option value="23">23%</option></select></label>
+   <label>Uzasadnienie *<input id="v-uz" placeholder="np. dom 120 m², montaż w budynku mieszkalnym"></label><p class="err" id="blad" hidden></p></form>`,
+   `<button class="btn" data-close>Anuluj</button><button class="btn p" id="v-ok">Zatwierdź stawkę</button>`);
+  $("#v-ok").onclick = async () => { const uz = $("#v-uz").value.trim(), b = $("#blad");
+    if (uz.length < 5) { b.textContent = "Podaj uzasadnienie."; b.hidden = false; return; }
+    try { await zapytanie("/rest/v1/rpc/decyzja_vat", { metoda: "POST", body: { p_pozycja_id: Number(poz.id), p_stawka: $("#v-st").value, p_uzasadnienie: uz } }); await przelicz(); zamknij(); pokaz("Zapisano decyzję VAT."); }
+    catch (e) { b.textContent = e.message; b.hidden = false; } };
+}
+function kliknietaPozycja(id) {
+  const p = POZ.find(x => String(x.id) === String(id)); if (!p) return;
+  if (!edytowalna()) return pokaz(aal2() ? "Oferta nie jest szkicem – zmiany wymagają nowej wersji." : "Do edycji potrzebny jest kod MFA.");
+  if (p.status_pozycji === "vat_do_decyzji") return oknoVat(p);
+  formularzPozycji(p);
+}
+
+// ---------------------------------------------------------------- wydruk dla klienta (ceny brutto)
+function drukuj() {
+  const of = ofertaAkt(), ob = OBI.find(o => String(o.id) === String(of.obiekt_id)) || {}, k = K.find(x => String(x.id) === String(of.klient_id)) || {};
+  const brutto = p => Number(p.wartosc_netto || 0) * (1 + (VAT_PROC[p.stawka_vat] || 0) / 100);
+  const widoczne = POZ.filter(p => p.widoczna !== false && p.status_pozycji === "ok");
+  const sekcje = [...new Set(widoczne.map(p => p.sekcja))];
+  const blok = of.ma_blokady || POZ.some(p => p.status_pozycji !== "ok");
+  let w = $("#wydruk"); if (!w) { w = document.createElement("div"); w.id = "wydruk"; document.body.appendChild(w); }
+  w.innerHTML = `<div class="w-glowa"><div><b class="w-firma">HYDMAR</b><div>Instalacje wodne, grzewcze i ogrzewanie podłogowe</div></div>
+   <div class="w-nr"><b>Oferta ${esc(of.numer)}</b><div>z dnia ${esc(of.data_oferty)} · ważna do ${esc(of.wazna_do)}</div></div></div>
+   <div class="w-test">WERSJA TESTOWA – DANE FIKCYJNE${blok ? " · OFERTA ROBOCZA: NIE WSZYSTKIE POZYCJE SĄ WYCENIONE" : ""}</div>
+   <div class="w-dla"><div><small>Dla</small><b>${esc(nazwaKlienta(of.klient_id))}</b><div>${esc(k.adres || "")}</div></div><div><small>Obiekt</small><b>${esc(ob.adres || "–")}</b><div>${esc(TYP_BUD[ob.typ_budynku] || "")}${ob.powierzchnia_m2 ? ", " + esc(ob.powierzchnia_m2) + " m²" : ""}</div></div></div>
+   <h1 class="w-tyt">${esc(of.tytul)}</h1>
+   <table class="w-tab"><thead><tr><th>Zakres</th><th class="num">Ilość</th><th class="num">Wartość brutto</th></tr></thead><tbody>
+   ${sekcje.map(s => `<tr class="w-sek"><td colspan="2">${esc(s)}</td><td class="num">${zl(widoczne.filter(p => p.sekcja === s).reduce((a, p) => a + brutto(p), 0))}</td></tr>
+     ${widoczne.filter(p => p.sekcja === s).map(p => `<tr><td>${esc(p.nazwa_dla_klienta)}</td><td class="num">${liczba(p.ilosc)} ${esc(p.jm)}</td><td class="num">${zl(brutto(p))}</td></tr>`).join("")}`).join("")}
+   </tbody><tfoot><tr><td colspan="2">Razem do zapłaty (brutto)</td><td class="num">${zl(of.suma_brutto)}</td></tr></tfoot></table>
+   <p class="w-vat">Ceny zawierają podatek VAT${[...new Set(widoczne.map(p => p.stawka_vat))].length ? " (" + [...new Set(widoczne.map(p => p.stawka_vat + "%"))].join(", ") + ")" : ""}.</p>
+   ${of.warunki ? `<p class="w-war">${esc(of.warunki)}</p>` : ""}
+   <p class="w-stopka">Hydmar · oferta przygotowana w systemie HYDMAR AI</p>`;
+  window.print();
+}
+
+document.addEventListener("click", e => {
+  if (e.target.closest("[data-wroc]")) { e.preventDefault(); ofertaId = null; return trasa(true); }
+  if (e.target.closest("[data-nowa-oferta]") && !e.target.closest("[data-nowa-oferta]").disabled) return formularzOferty();
+  const o = e.target.closest("[data-oferta]"); if (o) return otworzOferte(o.dataset.oferta);
+  if (e.target.closest("[data-poz-dodaj]")) return pobierzSlowniki().then(() => formularzPozycji()).catch(er => pokaz(er.message));
+  const p = e.target.closest("[data-poz]"); if (p) return kliknietaPozycja(p.dataset.poz);
+  if (e.target.closest("[data-przelicz]")) return przelicz().then(() => pokaz("Przeliczono w bazie.")).catch(er => pokaz(er.message));
+  if (e.target.closest("[data-drukuj]")) return drukuj();
+});
 
 function start() {
   const b = bladKonfiguracji();
