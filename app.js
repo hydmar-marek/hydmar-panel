@@ -318,13 +318,13 @@ function kartaOferty() {
     <span class="tag ${p.status_pozycji === "ok" ? "" : "n"}">${p.status_pozycji === "ok" ? "OK" : esc((p.status_pozycji || "do przeliczenia").replace(/_/g, " "))}</span><span class="kw">${zl(p.wartosc_netto)}</span></button>`;
   return `${pasekMfa()}<p style="margin:0 0 10px"><a href="#oferty" data-wroc style="color:var(--cu2);font-weight:600">← Wszystkie oferty</a></p>
   <div class="head"><div><h1>${esc(of.tytul)}</h1><p>${esc(of.numer)} · ${esc(nazwaKlienta(of.klient_id))} · ${esc(STATUS[of.status] || of.status)} · ważna do ${esc(of.wazna_do)}</p></div>
-  <div class="akcje">${ed ? `<button class="btn" data-przelicz>Przelicz</button><button class="btn p" data-poz-dodaj><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14M5 12h14"/></svg>Dodaj pozycję</button>` : ""}<button class="btn" data-drukuj>PDF / drukuj</button></div></div>
+  <div class="akcje">${ed ? `<button class="btn" data-przelicz>Przelicz</button><button class="btn p" data-poz-dodaj><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14M5 12h14"/></svg>Dodaj pozycję</button>` : ""}<button class="btn" data-eksport="pdf">PDF</button><button class="btn" data-eksport="word">Word</button></div></div>
   <div class="figs"><div class="card fig1 hero"><span>Cena dla klienta (brutto)</span><b>${zl(of.suma_brutto)}</b><small>netto ${zl(of.suma_netto)} · VAT ${zl(of.suma_vat)}</small></div>
    <div class="card fig1"><span>Przewidywany zysk</span><b style="color:${sp.zysk < 0 ? "var(--warn)" : "inherit"}">${zl(sp.zysk)}</b><small>marża ${sp.marza.toFixed(1)}% · koszt ${zl(sp.koszt)}${sp.kosztNieznany ? ` · ${sp.kosztNieznany} poz. bez kosztu` : ""}</small></div>
    <div class="card fig1"><span>Obiekt</span><b style="font-size:20px">${esc(TYP_BUD[ob.typ_budynku] || "–")}</b><small>${[ob.adres, ob.powierzchnia_m2 ? ob.powierzchnia_m2 + " m²" : "", of.typ_oferty === "montaz" ? "montaż" : "sprzedaż materiału"].filter(Boolean).map(esc).join(" · ")}</small></div></div>
   ${sp.blokady.length || sp.nieprzeliczone.length ? `<div class="pasek"><span><b>Do uzupełnienia przed wysłaniem:</b> ${sp.blokady.length} poz. wymaga decyzji${sp.nieprzeliczone.length ? `, ${sp.nieprzeliczone.length} nieprzeliczonych – kliknij Przelicz` : ""}. Pozycje z problemem nie wchodzą do sumy.</span></div>` : ""}
   ${sekcje.map(sek => `<h2 class="sek">${esc(sek)}</h2><div class="card list">${POZ.filter(p => p.sekcja === sek).map(wiersz).join("")}</div>`).join("") || `<div class="card empty">Brak pozycji. ${ed ? "Dodaj pierwszą pozycję." : ""}</div>`}
-  <p class="note" style="margin-top:12px">Ceny netto i koszty widzisz tylko Ty. Wydruk dla klienta pokazuje ceny brutto. ${ed ? "Kliknij pozycję, aby ją poprawić." : "Oferta tylko do odczytu (status inny niż szkic albo brak kodu MFA)."}</p>`;
+  <p class="note" style="margin-top:12px">Ceny netto i koszty widzisz tylko Ty. Pliki PDF i Word dla klienta zawierają tylko ceny brutto. ${ed ? "Kliknij pozycję, aby ją poprawić." : "Oferta tylko do odczytu (status inny niż szkic albo brak kodu MFA)."}</p>`;
 }
 
 function formularzOferty() {
@@ -442,27 +442,26 @@ function kliknietaPozycja(id) {
   formularzPozycji(p);
 }
 
-// ---------------------------------------------------------------- wydruk dla klienta (ceny brutto)
-function drukuj() {
+// ---------------------------------------------------------------- dokument dla klienta: PDF albo Word (tylko ceny brutto)
+function daneDokumentu() {
   const of = ofertaAkt(), ob = OBI.find(o => String(o.id) === String(of.obiekt_id)) || {}, k = K.find(x => String(x.id) === String(of.klient_id)) || {};
   const brutto = p => Number(p.wartosc_netto || 0) * (1 + (VAT_PROC[p.stawka_vat] || 0) / 100);
   const widoczne = POZ.filter(p => p.widoczna !== false && p.status_pozycji === "ok");
-  const sekcje = [...new Set(widoczne.map(p => p.sekcja))];
   const blok = of.ma_blokady || POZ.some(p => p.status_pozycji !== "ok");
-  let w = $("#wydruk"); if (!w) { w = document.createElement("div"); w.id = "wydruk"; document.body.appendChild(w); }
-  w.innerHTML = `<div class="w-glowa"><div><b class="w-firma">HYDMAR</b><div>Instalacje wodne, grzewcze i ogrzewanie podłogowe</div></div>
-   <div class="w-nr"><b>Oferta ${esc(of.numer)}</b><div>z dnia ${esc(of.data_oferty)} · ważna do ${esc(of.wazna_do)}</div></div></div>
-   <div class="w-test">WERSJA TESTOWA – DANE FIKCYJNE${blok ? " · OFERTA ROBOCZA: NIE WSZYSTKIE POZYCJE SĄ WYCENIONE" : ""}</div>
-   <div class="w-dla"><div><small>Dla</small><b>${esc(nazwaKlienta(of.klient_id))}</b><div>${esc(k.adres || "")}</div></div><div><small>Obiekt</small><b>${esc(ob.adres || "–")}</b><div>${esc(TYP_BUD[ob.typ_budynku] || "")}${ob.powierzchnia_m2 ? ", " + esc(ob.powierzchnia_m2) + " m²" : ""}</div></div></div>
-   <h1 class="w-tyt">${esc(of.tytul)}</h1>
-   <table class="w-tab"><thead><tr><th>Zakres</th><th class="num">Ilość</th><th class="num">Wartość brutto</th></tr></thead><tbody>
-   ${sekcje.map(s => `<tr class="w-sek"><td colspan="2">${esc(s)}</td><td class="num">${zl(widoczne.filter(p => p.sekcja === s).reduce((a, p) => a + brutto(p), 0))}</td></tr>
-     ${widoczne.filter(p => p.sekcja === s).map(p => `<tr><td>${esc(p.nazwa_dla_klienta)}</td><td class="num">${liczba(p.ilosc)} ${esc(p.jm)}</td><td class="num">${zl(brutto(p))}</td></tr>`).join("")}`).join("")}
-   </tbody><tfoot><tr><td colspan="2">Razem do zapłaty (brutto)</td><td class="num">${zl(of.suma_brutto)}</td></tr></tfoot></table>
-   <p class="w-vat">Ceny zawierają podatek VAT${[...new Set(widoczne.map(p => p.stawka_vat))].length ? " (" + [...new Set(widoczne.map(p => p.stawka_vat + "%"))].join(", ") + ")" : ""}.</p>
-   ${of.warunki ? `<p class="w-war">${esc(of.warunki)}</p>` : ""}
-   <p class="w-stopka">Hydmar · oferta przygotowana w systemie HYDMAR AI</p>`;
-  window.print();
+  const stawki = [...new Set(widoczne.map(p => p.stawka_vat + "%"))];
+  return { numer: of.numer, data: of.data_oferty, wazna: of.wazna_do, tytul: of.tytul, klient: nazwaKlienta(of.klient_id), klientAdres: k.adres || "",
+    obiekt: ob.adres || "", obiektOpis: [TYP_BUD[ob.typ_budynku], ob.powierzchnia_m2 ? ob.powierzchnia_m2 + " m²" : ""].filter(Boolean).join(", "),
+    test: "WERSJA TESTOWA – DANE FIKCYJNE" + (blok ? " · OFERTA ROBOCZA: NIE WSZYSTKIE POZYCJE SĄ WYCENIONE" : ""),
+    sekcje: [...new Set(widoczne.map(p => p.sekcja))].map(s => ({ nazwa: s, suma: zl(widoczne.filter(p => p.sekcja === s).reduce((a, p) => a + brutto(p), 0)),
+      pozycje: widoczne.filter(p => p.sekcja === s).map(p => ({ nazwa: p.nazwa_dla_klienta, ilosc: liczba(p.ilosc) + " " + p.jm, brutto: zl(brutto(p)) })) })),
+    razem: zl(of.suma_brutto), vatInfo: "Ceny zawierają podatek VAT" + (stawki.length ? " (" + stawki.join(", ") + ")" : "") + ".", warunki: of.warunki || "" };
+}
+async function eksport(rodzaj, przycisk) {
+  if (!POZ.some(p => p.status_pozycji === "ok")) return pokaz("Oferta nie ma jeszcze wycenionych pozycji.");
+  const t = przycisk.textContent; przycisk.disabled = true; przycisk.textContent = "Przygotowanie…";
+  try { await window.HYDMAR_EKSPORT[rodzaj](daneDokumentu()); pokaz(rodzaj === "pdf" ? "Pobrano plik PDF." : "Pobrano plik Word (.docx) – możesz go edytować."); }
+  catch (e) { pokaz("Nie udało się przygotować pliku: " + e.message); }
+  finally { przycisk.disabled = false; przycisk.textContent = t; }
 }
 
 document.addEventListener("click", e => {
@@ -472,7 +471,7 @@ document.addEventListener("click", e => {
   if (e.target.closest("[data-poz-dodaj]")) return pobierzSlowniki().then(() => formularzPozycji()).catch(er => pokaz(er.message));
   const p = e.target.closest("[data-poz]"); if (p) return kliknietaPozycja(p.dataset.poz);
   if (e.target.closest("[data-przelicz]")) return przelicz().then(() => pokaz("Przeliczono w bazie.")).catch(er => pokaz(er.message));
-  if (e.target.closest("[data-drukuj]")) return drukuj();
+  const ek = e.target.closest("[data-eksport]"); if (ek && !ek.disabled) return eksport(ek.dataset.eksport, ek);
 });
 
 function start() {

@@ -159,25 +159,5 @@ main{padding:28px clamp(16px,3.5vw,44px) 40px;max-width:1240px;width:100%}
 .fs{border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:grid;gap:12px}
 .fs legend{font-size:14px;font-weight:600;padding:0 6px}
 .lista-wyb{min-height:150px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:6px;font-size:15px}
-#wydruk{display:none}
 @media(max-width:700px){.row-of{grid-template-columns:minmax(0,1fr) auto}.row-of .nr,.row-of .tag{display:none}.row-poz{grid-template-columns:minmax(0,1fr) auto}.row-poz .nr,.row-poz .tag{display:none}.lh-of{display:none}}
-@media print{
- body{background:#fff;color:#000}
- #ekran,.sheet,.toast{display:none!important}
- #wydruk{display:block;font:11pt/1.45 Inter,Arial,sans-serif;color:#111;padding:0}
- .w-glowa{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:3px solid #0b3550;padding-bottom:10px}
- .w-firma{font:700 26pt "Inter Tight",Arial,sans-serif;color:#0b3550;letter-spacing:-.02em}
- .w-nr{text-align:right}
- .w-test{margin:8px 0;padding:4px 8px;border:1px solid #c26a32;color:#a85520;font-size:9pt;font-weight:600}
- .w-dla{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin:14px 0}
- .w-dla small{display:block;color:#566573;font-size:9pt}
- .w-tyt{font:700 17pt "Inter Tight",Arial,sans-serif;margin:10px 0}
- .w-tab{width:100%;border-collapse:collapse}
- .w-tab th,.w-tab td{padding:5px 6px;border-bottom:1px solid #dde3e8;text-align:left}
- .w-tab .num{text-align:right;white-space:nowrap}
- .w-sek td{font-weight:700;background:#eef3f6;border-top:1px solid #b9c7d1}
- .w-tab tfoot td{font-weight:700;font-size:13pt;border-top:2px solid #0b3550;border-bottom:0;padding-top:8px}
- .w-vat,.w-war{font-size:10pt;margin:10px 0}
- .w-stopka{margin-top:24px;font-size:9pt;color:#566573}
- @page{size:A4;margin:16mm}
-}
+
