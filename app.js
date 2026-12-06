@@ -124,7 +124,7 @@ const IKONY = {
   kalendarz: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
   realizacje: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="M21 17l-5-5-8 7"/>',
   cennik: '<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.5"/>'};
-const MENU = [["pulpit", "Pulpit"], ["klienci", "Klienci"], ["oferty", "Oferty"], ["kalendarz", "Kalendarz", 1], ["realizacje", "Realizacje", 1], ["cennik", "Cennik", 1]];
+const MENU = [["pulpit", "Pulpit"], ["klienci", "Klienci"], ["oferty", "Oferty"], ["kalendarz", "Kalendarz", 1], ["realizacje", "Realizacje", 1], ["cennik", "Cennik"]];
 function uruchomPanel() {
   const em = esc(claims().email || "");
   $("#ekran").innerHTML = `<div class="app"><nav class="side" aria-label="Menu główne">
@@ -148,7 +148,7 @@ function pulpit() {
   return `${pasekMfa()}<div class="head"><div><h1>${g < 12 ? "Dzień dobry" : g < 18 ? "Cześć" : "Dobry wieczór"}, Marek</h1><p>${teraz.toLocaleDateString("pl-PL", { weekday: "long", day: "numeric", month: "long" })} · baza HYDMAR TEST</p></div>${przyciskDodaj()}</div>
   <div class="figs"><div class="card fig1 hero"><span>Klienci w bazie</span><b>${K.length}</b><small>aktywni</small></div><div class="card fig1"><span>Nowi w tym miesiącu</span><b>${ten}</b><small>${teraz.toLocaleDateString("pl-PL", { month: "long" })}</small></div><div class="card fig1"><span>Bez zgody RODO</span><b style="color:${bezRodo ? "var(--warn)" : "inherit"}">${bezRodo}</b><small>${bezRodo ? "do uzupełnienia" : "wszystko w porządku"}</small></div></div>
   <div class="two"><section class="card"><h2>Ostatnio dodani klienci</h2><ul class="mini">${K.slice(0, 5).map(k => wiersz(k, false)).join("") || '<li class="note">Brak klientów.</li>'}</ul><p style="margin:6px 0 10px"><a href="#klienci" style="color:var(--cu2);font-weight:600">Wszyscy klienci →</a></p></section>
-  <section class="card"><h2>Budowa HYDMAR AI</h2><ul class="mini steps"><li><span class="dot ok"></span><span>Baza HYDMAR TEST, zabezpieczenia RLS</span></li><li><span class="dot ok"></span><span>Panel połączony z bazą: logowanie, MFA, klienci</span></li><li><span class="dot now"></span><span>Testy odbiorowe T1.5</span></li><li><span class="dot"></span><span>Oferty i wyceny, kalendarz, realizacje, cennik</span></li></ul></section></div>`;
+  <section class="card"><h2>Budowa HYDMAR AI</h2><ul class="mini steps"><li><span class="dot ok"></span><span>Baza HYDMAR TEST, zabezpieczenia RLS</span></li><li><span class="dot ok"></span><span>Panel połączony z bazą: logowanie, MFA, klienci</span></li><li><span class="dot ok"></span><span>Oferty i wyceny, PDF i Word</span></li><li><span class="dot now"></span><span>Cennik materiałów i dostawcy</span></li><li><span class="dot"></span><span>Realizacje, kalendarz</span></li></ul></section></div>`;
 }
 function klienci() {
   const q = szukaj.trim().toLowerCase();
@@ -165,12 +165,13 @@ function rysuj() {
   if (widok === "pulpit") m.innerHTML = pulpit();
   else if (widok === "klienci") m.innerHTML = klienci();
   else if (widok === "oferty") m.innerHTML = ofertaId ? kartaOferty() : listaOfert();
+  else if (widok === "cennik") m.innerHTML = cennik();
   else m.innerHTML = `<div class="head"><div><h1>${esc(MENU.find(x => x[0] === widok)[1])}</h1><p>Moduł w przygotowaniu</p></div></div><div class="card soon"><h2>Wkrótce</h2><p class="note" style="font-size:15px">${OPISY[widok]}</p></div>`;
   document.querySelectorAll("#nav a").forEach(a => a.dataset.v === widok ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
 }
 async function trasa(pobierz) {
   const h = location.hash.slice(1); widok = MENU.some(x => x[0] === h) ? h : "pulpit";
-  if (pobierz) { try { await pobierzKlientow(); if (widok === "oferty") await pobierzOferty(); } catch (e) { pokaz(e.message); } }
+  if (pobierz) { try { await pobierzKlientow(); if (widok === "oferty") await pobierzOferty(); if (widok === "cennik") await pobierzCennik(); } catch (e) { pokaz(e.message); } }
   rysuj();
 }
 
@@ -250,7 +251,7 @@ document.addEventListener("click", e => {
   const r = e.target.closest(".row[data-id]"); if (r) return szczegoly(r.dataset.id);
   const f = e.target.closest("[data-f]"); if (f) { filtr = f.dataset.f; rysuj(); }
 });
-document.addEventListener("input", e => { if (e.target.id === "szukaj") { szukaj = e.target.value; const p = e.target.selectionStart; rysuj(); const s = $("#szukaj"); s.focus(); s.setSelectionRange(p, p); } });
+document.addEventListener("input", e => { const id = e.target.id; if (id === "szukaj" || id === "cn-szukaj") { if (id === "szukaj") szukaj = e.target.value; else cnSzukaj = e.target.value; const p = e.target.selectionStart; rysuj(); const s = $("#" + id); s.focus(); s.setSelectionRange(p, p); } });
 document.addEventListener("keydown", e => { if (e.key === "Escape") zamknij(); });
 window.addEventListener("hashchange", () => { ofertaId = null; trasa(true); });
 const odswiezJesliWidoczny = () => { if (S && $("#main") && document.visibilityState === "visible" && !$("#sheet").classList.contains("on") && !ofertaId) trasa(true); };
@@ -473,6 +474,249 @@ document.addEventListener("click", e => {
   if (e.target.closest("[data-przelicz]")) return przelicz().then(() => pokaz("Przeliczono w bazie.")).catch(er => pokaz(er.message));
   const ek = e.target.closest("[data-eksport]"); if (ek && !ek.disabled) return eksport(ek.dataset.eksport, ek);
 });
+
+// ================================================================ MODUL CENNIKA
+// Ceny zakupu sa tylko dopisywane (historia zostaje). Nowa cena idzie przez wniosek: zglos_zmiane_ceny(),
+// potem zatwierdz_wniosek() (tylko Marek z MFA) - wpis trafia do ceny_zakupu i dziennika zmian.
+// Produkty, dostawcy i powiazania kodow hurtowni: zapis tylko kolumn, na ktore pozwalaja uprawnienia bazy.
+let CN = null, cnZakl = "produkty", cnSzukaj = "", cnKat = "", cnProdukt = null, cnHist = {};
+const ZRODLO = { faktura: "Faktura", oferta_hurtowni: "Oferta hurtowni", internet: "Internet", recznie: "Ręcznie", korekta: "Korekta" };
+const RODZ_PROD = { material: "Materiał", urzadzenie: "Urządzenie", narzedzie: "Narzędzie", chemia: "Chemia" };
+const GRUPY = { kociol: "Kocioł", pompa_ciepla: "Pompa ciepła", zasobnik_bufor: "Zasobnik / bufor", inne_urzadzenie: "Inne urządzenie" };
+const dzis = () => { const t = new Date(); return t.getFullYear() + "-" + String(t.getMonth() + 1).padStart(2, "0") + "-" + String(t.getDate()).padStart(2, "0"); };
+const cena4 = v => v == null ? "–" : Number(v).toLocaleString("pl-PL", { minimumFractionDigits: 2, maximumFractionDigits: 4 }) + " zł";
+const bezFikc = t => String(t || "").replace(/\s*\(FIKCYJN[AYE]\)/i, "");
+
+async function pobierzCennik() {
+  const [prod, kat, dost, pd, akt, wn, jm] = await Promise.all([
+    zapytanie("/rest/v1/produkty?select=id,nazwa,kategoria_id,rodzaj,grupa_urzadzen,jm_bazowa,producent,ean,aktywny,czy_do_ofert,dostawca_preferowany_id"),
+    zapytanie("/rest/v1/kategorie?select=id,nazwa,nadrzedna_id"),
+    zapytanie("/rest/v1/dostawcy?select=id,nazwa,nip,rabat_domyslny_proc,aktywny"),
+    zapytanie("/rest/v1/produkty_dostawcow?select=id,produkt_id,dostawca_id,kod_dostawcy,nazwa_u_dostawcy,jm_dostawcy,przelicznik"),
+    zapytanie("/rest/v1/v_cena_aktualna?select=pd_id,produkt_id,dostawca_id,cena_id,data_ceny,cena_jm_dostawcy,cena_jm_bazowa,wiek_dni"),
+    zapytanie("/rest/v1/wnioski_zmian?select=id,rodzaj,dane_przed,dane_po,uzasadnienie,zglosil,status,utworzono,wygasa,decyzja_kto,decyzja_kiedy,komentarz&rodzaj=eq.nowa_cena"),
+    zapytanie("/rest/v1/jednostki?select=kod,opis")]);
+  CN = { prod: (prod || []).sort((a, b) => a.nazwa.localeCompare(b.nazwa, "pl")), kat: (kat || []).sort((a, b) => a.nazwa.localeCompare(b.nazwa, "pl")),
+         dost: (dost || []).sort((a, b) => a.nazwa.localeCompare(b.nazwa, "pl")), pd: pd || [], akt: akt || [],
+         wn: (wn || []).sort((a, b) => String(b.utworzono).localeCompare(String(a.utworzono))), jm: (jm || []).sort((a, b) => a.kod.localeCompare(b.kod, "pl")) };
+  cnHist = {}; ostatnie = Date.now();
+}
+const cnDost = id => (CN.dost.find(d => String(d.id) === String(id)) || {}).nazwa || "dostawca nr " + id;
+const cnKatN = id => (CN.kat.find(k => String(k.id) === String(id)) || {}).nazwa || "";
+const cnPd = id => CN.pd.find(x => String(x.id) === String(id));
+const cnProd = id => CN.prod.find(x => String(x.id) === String(id));
+const cnAkt = pdId => CN.akt.find(a => String(a.pd_id) === String(pdId));
+// najtansza aktualna cena produktu w jednostce bazowej (po przeliczniku) - tak samo liczy koszt_produktu() w bazie
+const cnNajlepsza = pid => CN.akt.filter(a => String(a.produkt_id) === String(pid)).sort((a, b) => Number(a.cena_jm_bazowa) - Number(b.cena_jm_bazowa))[0];
+const cnOczekujace = () => CN.wn.filter(w => w.status === "oczekuje" && new Date(w.wygasa) > new Date());
+
+function cennik() {
+  if (!CN) return `<div class="ladowanie">Pobieranie cennika…</div>`;
+  const ocz = cnOczekujace().length;
+  const zakl = [["produkty", "Produkty"], ["dostawcy", "Dostawcy"], ["wnioski", "Zmiany cen" + (ocz ? ` (${ocz})` : "")]];
+  const przycisk = cnZakl === "dostawcy" ? `<button class="btn p" data-cn-nowy-dost ${aal2() ? "" : "disabled title=\"Wymaga kodu MFA\""}>+ Dostawca</button>`
+    : cnZakl === "produkty" ? `<button class="btn p" data-cn-nowy-prod ${aal2() ? "" : "disabled title=\"Wymaga kodu MFA\""}>+ Produkt</button>` : "";
+  const bezCeny = CN.prod.filter(p => p.aktywny && !cnNajlepsza(p.id)).length, stare = CN.prod.filter(p => { const n = cnNajlepsza(p.id); return n && n.wiek_dni > 90; }).length;
+  return `${pasekMfa()}<div class="head"><div><h1>Cennik</h1><p>${CN.prod.length} produktów · ${CN.dost.length} dostawców · ceny zakupu netto</p></div>${przycisk}</div>
+  <div class="figs"><div class="card fig1 hero"><span>Produkty z ceną</span><b>${CN.prod.length - bezCeny}</b><small>z ${CN.prod.length} w kartotece</small></div>
+   <div class="card fig1"><span>Bez ceny zakupu</span><b style="color:${bezCeny ? "var(--warn)" : "inherit"}">${bezCeny}</b><small>${bezCeny ? "oferta pokaże „brak kosztu”" : "wszystko wycenione"}</small></div>
+   <div class="card fig1"><span>Zmiany do decyzji</span><b style="color:${ocz ? "var(--warn)" : "inherit"}">${ocz}</b><small>${stare ? stare + " cen starszych niż 90 dni" : "ceny aktualne"}</small></div></div>
+  <div class="bar"><div class="seg" role="group" aria-label="Widok cennika">${zakl.map(([v, t]) => `<button data-cn-zakl="${v}" aria-pressed="${cnZakl === v}">${t}</button>`).join("")}</div><button class="btn" data-odswiez>Odśwież</button></div>
+  ${cnZakl === "dostawcy" ? cnListaDostawcow() : cnZakl === "wnioski" ? cnListaWnioskow() : cnListaProduktow()}
+  <p class="note" style="margin-top:12px">Baza HYDMAR TEST – dane fikcyjne. Ceny zakupu nie są nadpisywane: każda nowa cena dopisuje się do historii, a oferty liczą koszt z najtańszej aktualnej ceny.</p>`;
+}
+function cnListaProduktow() {
+  const q = cnSzukaj.trim().toLowerCase();
+  const lista = CN.prod.filter(p => !cnKat || String(p.kategoria_id) === cnKat).filter(p => !q || [p.nazwa, p.producent, p.ean, cnKatN(p.kategoria_id), ...CN.pd.filter(x => String(x.produkt_id) === String(p.id)).map(x => x.kod_dostawcy + " " + x.nazwa_u_dostawcy)].join(" ").toLowerCase().includes(q));
+  return `<div class="bar"><label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="cn-szukaj" type="search" placeholder="Szukaj: nazwa, kod hurtowni, producent…" value="${esc(cnSzukaj)}" aria-label="Szukaj produktu"></label>
+   <select id="cn-kat" aria-label="Kategoria" class="sel"><option value="">Wszystkie kategorie</option>${CN.kat.map(k => `<option value="${esc(k.id)}" ${cnKat === String(k.id) ? "selected" : ""}>${esc(k.nazwa)}</option>`).join("")}</select></div>
+  <div class="card list"><div class="lh lh-cn"><span>Produkt</span><span>Najtańszy dostawca</span><span>Data ceny</span><span>Cena zakupu</span></div>
+  ${lista.map(p => { const n = cnNajlepsza(p.id);
+    return `<button class="row row-cn" data-cn-prod="${esc(p.id)}"><span class="who"><b>${esc(bezFikc(p.nazwa))}</b><small>${esc([cnKatN(p.kategoria_id), RODZ_PROD[p.rodzaj], p.producent].filter(Boolean).join(" · "))}${p.aktywny ? "" : " · nieaktywny"}</small></span>
+     <span class="c">${n ? esc(bezFikc(cnDost(n.dostawca_id))) : "–"}</span>
+     <span class="tag ${!n || n.wiek_dni > 90 ? "n" : ""}">${!n ? "brak ceny" : n.wiek_dni > 90 ? n.wiek_dni + " dni" : esc(n.data_ceny)}</span>
+     <span class="kw">${n ? cena4(n.cena_jm_bazowa) + `<small> / ${esc(p.jm_bazowa)}</small>` : "–"}</span></button>`; }).join("") || `<div class="empty">${q ? "Nic nie znaleziono dla „" + esc(cnSzukaj) + "”." : "Brak produktów."}</div>`}</div>`;
+}
+function cnListaDostawcow() {
+  return `<div class="card list"><div class="lh lh-cn"><span>Dostawca</span><span>NIP</span><span>Status</span><span>Produkty</span></div>
+  ${CN.dost.map(d => `<button class="row row-cn" data-cn-dost="${esc(d.id)}"><span class="who"><b>${esc(bezFikc(d.nazwa))}</b><small>rabat domyślny ${liczba(d.rabat_domyslny_proc || 0)}%</small></span>
+   <span class="c">${esc(d.nip || "–")}</span><span class="tag ${d.aktywny ? "" : "n"}">${d.aktywny ? "aktywny" : "nieaktywny"}</span><span class="kw">${CN.pd.filter(x => String(x.dostawca_id) === String(d.id)).length} poz.</span></button>`).join("") || `<div class="empty">Brak dostawców.</div>`}</div>`;
+}
+function cnOpisWniosku(w) {
+  const pd = cnPd(w.dane_po && w.dane_po.pd_id) || {}, p = cnProd(pd.produkt_id) || {};
+  const stara = w.dane_przed && w.dane_przed.cena_netto, nowa = w.dane_po && w.dane_po.cena_netto;
+  const zm = stara ? (100 * (Number(nowa) - Number(stara)) / Number(stara)) : null;
+  return { produkt: bezFikc(p.nazwa || "produkt?"), dost: pd.dostawca_id ? bezFikc(cnDost(pd.dostawca_id)) : "", jm: pd.jm_dostawcy || "", stara, nowa, zm };
+}
+function cnListaWnioskow() {
+  const ocz = cnOczekujace(), pozost = CN.wn.filter(w => !ocz.includes(w)).slice(0, 15);
+  const wiersz = (w, akcje) => { const o = cnOpisWniosku(w);
+    return `<div class="row row-wn"><span class="who"><b>${esc(o.produkt)}</b><small>${esc(o.dost)} · zgłosił ${esc(w.zglosil || "?")} · ${esc(data(w.utworzono))}${w.dane_po && w.dane_po.zrodlo ? " · " + esc(ZRODLO[w.dane_po.zrodlo] || w.dane_po.zrodlo) : ""}</small>
+     ${w.uzasadnienie ? `<small>${esc(w.uzasadnienie)}</small>` : ""}${!akcje && w.komentarz ? `<small>Komentarz: ${esc(w.komentarz)}</small>` : ""}</span>
+     <span class="kw">${o.stara != null ? `<s>${zl(o.stara)}</s> → ` : ""}${zl(o.nowa)}<small> / ${esc(o.jm)}</small>${o.zm != null ? `<small class="${Math.abs(o.zm) > 30 ? "ostrz" : ""}">${o.zm > 0 ? "+" : ""}${o.zm.toFixed(1)}%</small>` : ""}</span>
+     ${akcje ? `<span class="akcje"><button class="btn" data-cn-odrzuc="${esc(w.id)}" ${aal2() ? "" : "disabled"}>Odrzuć</button><button class="btn p" data-cn-zatw="${esc(w.id)}" ${aal2() ? "" : "disabled title=\"Wymaga kodu MFA\""}>Zatwierdź</button></span>`
+       : `<span class="tag ${w.status === "zatwierdzony" ? "" : "n"}">${esc(w.status === "oczekuje" ? "wygasł" : w.status)}</span>`}</div>`; };
+  return `<h2 class="sek">Do decyzji</h2><div class="card list">${ocz.map(w => wiersz(w, true)).join("") || `<div class="empty">Brak zgłoszonych zmian cen. Zgłoszenia od ChatGPT/MCP pojawią się tutaj.</div>`}</div>
+  <h2 class="sek">Ostatnie decyzje</h2><div class="card list">${pozost.map(w => wiersz(w, false)).join("") || `<div class="empty">Jeszcze nic.</div>`}</div>`;
+}
+
+// ---------------------------------------------------------------- karta produktu: dostawcy, aktualne ceny, historia
+async function cnOtworzProdukt(id) {
+  cnProdukt = id; const p = cnProd(id); if (!p) return;
+  const pds = CN.pd.filter(x => String(x.produkt_id) === String(id));
+  try { for (const x of pds) if (!cnHist[x.id]) cnHist[x.id] = (await zapytanie(`/rest/v1/ceny_zakupu?select=id,data_ceny,cena_netto,zrodlo,zatwierdzil,zatwierdzono_at&produkt_dostawcy_id=eq.${encodeURIComponent(x.id)}`) || [])
+      .sort((a, b) => String(b.data_ceny).localeCompare(String(a.data_ceny)) || Number(b.id) - Number(a.id)); }
+  catch (e) { return pokaz(e.message); }
+  const n = cnNajlepsza(id), ed = aal2() ? "" : "disabled title=\"Wymaga kodu MFA\"";
+  const blok = x => { const h = cnHist[x.id] || [], a = cnAkt(x.id);
+    return `<div class="pd-blok"><div class="pd-gl"><div><b>${esc(bezFikc(cnDost(x.dostawca_id)))}</b>${n && String(n.pd_id) === String(x.id) ? ` <span class="tag">najtańszy</span>` : ""}
+      <small>kod ${esc(x.kod_dostawcy)} · ${esc(x.nazwa_u_dostawcy)}${Number(x.przelicznik) !== 1 || x.jm_dostawcy !== p.jm_bazowa ? ` · 1 ${esc(x.jm_dostawcy)} = ${liczba(x.przelicznik)} ${esc(p.jm_bazowa)}` : ""}</small></div>
+      <button class="btn" data-cn-cena="${esc(x.id)}" ${ed}>Nowa cena</button></div>
+      ${a ? `<p class="pd-akt">${zl(a.cena_jm_dostawcy)} / ${esc(x.jm_dostawcy)}${Number(x.przelicznik) !== 1 ? ` · ${cena4(a.cena_jm_bazowa)} / ${esc(p.jm_bazowa)}` : ""} <small>od ${esc(a.data_ceny)}</small></p>` : `<p class="pd-akt" style="color:var(--warn)">Brak ceny zakupu</p>`}
+      ${h.length ? `<table class="hist"><thead><tr><th>Data</th><th>Cena netto</th><th>Zmiana</th><th>Źródło</th><th>Zatwierdził</th></tr></thead><tbody>${h.map((c, i) => { const pop = h[i + 1], zm = pop && Number(pop.cena_netto) ? 100 * (Number(c.cena_netto) - Number(pop.cena_netto)) / Number(pop.cena_netto) : null;
+        return `<tr><td>${esc(c.data_ceny)}</td><td>${zl(c.cena_netto)}</td><td>${zm == null ? "–" : (zm > 0 ? "+" : "") + zm.toFixed(1) + "%"}</td><td>${esc(ZRODLO[c.zrodlo] || c.zrodlo)}</td><td>${esc(c.zatwierdzil || "–")}</td></tr>`; }).join("")}</tbody></table>` : ""}</div>`; };
+  otworz(bezFikc(p.nazwa), `<dl class="dl"><dt>Kategoria</dt><dd>${esc(cnKatN(p.kategoria_id) || "–")}</dd><dt>Rodzaj</dt><dd>${esc(RODZ_PROD[p.rodzaj] || p.rodzaj)}${p.grupa_urzadzen ? " · " + esc(GRUPY[p.grupa_urzadzen]) : ""}</dd><dt>Jednostka</dt><dd>${esc(p.jm_bazowa)}</dd>
+     ${p.producent ? `<dt>Producent</dt><dd>${esc(p.producent)}</dd>` : ""}${p.ean ? `<dt>EAN</dt><dd>${esc(p.ean)}</dd>` : ""}<dt>Koszt do ofert</dt><dd>${n ? cena4(n.cena_jm_bazowa) + " / " + esc(p.jm_bazowa) + " netto" : "brak – oferta pokaże „brak kosztu”"}</dd>
+     <dt>W ofertach</dt><dd>${p.czy_do_ofert && p.aktywny ? "tak" : "nie"}</dd></dl>
+   <h3 class="pd-h">Dostawcy i historia cen</h3>${pds.map(blok).join("") || `<p class="note">Produkt nie ma jeszcze dostawcy. Dodaj dostawcę z kodem hurtowni, potem cenę.</p>`}`,
+   `<button class="btn" data-cn-edytuj-prod="${esc(p.id)}" ${ed} style="margin-right:auto">Edytuj produkt</button><button class="btn" data-cn-dodaj-pd="${esc(p.id)}" ${ed}>+ Dostawca</button><button class="btn p" data-close>Zamknij</button>`);
+}
+
+// ---------------------------------------------------------------- nowa cena: wniosek + od razu zatwierdzenie (Marek z MFA)
+function cnFormCeny(pdId) {
+  const x = cnPd(pdId), p = cnProd(x.produkt_id), a = cnAkt(pdId);
+  otworz("Nowa cena zakupu", `<form class="fl" id="form-cn" novalidate><p class="info" style="margin:0"><b>${esc(bezFikc(p.nazwa))}</b><br>${esc(bezFikc(cnDost(x.dostawca_id)))} · kod ${esc(x.kod_dostawcy)}<br>Obecnie: ${a ? zl(a.cena_jm_dostawcy) + " / " + esc(x.jm_dostawcy) + " (od " + esc(a.data_ceny) + ")" : "brak ceny"}</p>
+   <div class="g2"><label>Cena netto po rabacie za 1 ${esc(x.jm_dostawcy)} *<input id="c-cena" type="number" inputmode="decimal" min="0" step="0.01"></label>
+   <label>Data ceny *<input id="c-data" type="date" value="${dzis()}" max="${dzis()}"></label></div>
+   <label>Źródło *<select id="c-zrodlo">${Object.entries(ZRODLO).map(([v, t]) => `<option value="${v}" ${v === "faktura" ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+   <label>Uzasadnienie / nr faktury<input id="c-uz" placeholder="np. FV 123/12/2026"></label>
+   <label class="chk"><input id="c-od-razu" type="checkbox" checked><span>Zatwierdź od razu (inaczej trafi do „Zmiany cen” do decyzji)</span></label>
+   <p class="err" id="blad" hidden></p></form>`,
+   `<button class="btn" data-close>Anuluj</button><button class="btn p" id="c-ok">Zapisz cenę</button>`);
+  let potw = false;
+  $("#c-ok").onclick = async () => {
+    const b = $("#blad"), cena = Number($("#c-cena").value), d = $("#c-data").value, bt = $("#c-ok");
+    const bl = []; if (!($("#c-cena").value !== "" && cena >= 0)) bl.push("Podaj cenę."); if (!d) bl.push("Podaj datę."); else if (d > dzis()) bl.push("Data nie może być z przyszłości.");
+    if (bl.length) { b.textContent = bl.join(" "); b.hidden = false; return; }
+    if (a && !potw && Math.abs(cena - Number(a.cena_jm_dostawcy)) / Number(a.cena_jm_dostawcy || 1) > 0.3) {
+      potw = true; b.textContent = `Zmiana o ${(100 * (cena - Number(a.cena_jm_dostawcy)) / Number(a.cena_jm_dostawcy)).toFixed(0)}% – sprawdź jednostkę (${x.jm_dostawcy}). Kliknij ponownie, aby zapisać.`; b.hidden = false; return; }
+    bt.disabled = true; bt.textContent = "Zapisywanie…";
+    try {
+      const id = await zapytanie("/rest/v1/rpc/zglos_zmiane_ceny", { metoda: "POST", body: { p_pd_id: Number(pdId), p_cena: cena, p_data: d, p_zrodlo: $("#c-zrodlo").value, p_uzasadnienie: $("#c-uz").value.trim() || null } });
+      if ($("#c-od-razu").checked) await zapytanie("/rest/v1/rpc/zatwierdz_wniosek", { metoda: "POST", body: { p_wniosek_id: Number(id), p_komentarz: "zatwierdzone przy wpisie w panelu" } });
+      await pobierzCennik(); PROD = null; rysuj();
+      pokaz($("#c-od-razu").checked ? "Zapisano nową cenę w bazie." : "Zgłoszono zmianę ceny do decyzji.");
+      await cnOtworzProdukt(p.id);
+    } catch (e) { b.textContent = e.message; b.hidden = false; bt.disabled = false; bt.textContent = "Zapisz cenę"; }
+  };
+}
+async function cnDecyzja(id, zatw) {
+  if (zatw) {
+    try { await zapytanie("/rest/v1/rpc/zatwierdz_wniosek", { metoda: "POST", body: { p_wniosek_id: Number(id), p_komentarz: null } }); await pobierzCennik(); PROD = null; rysuj(); pokaz("Zatwierdzono – cena dopisana do historii."); }
+    catch (e) { pokaz(e.message); }
+    return;
+  }
+  otworz("Odrzucić zmianę ceny?", `<form class="fl" novalidate><label>Powód *<input id="w-kom" placeholder="np. zła jednostka, cena z promocji"></label><p class="err" id="blad" hidden></p></form>`,
+   `<button class="btn" data-close>Anuluj</button><button class="btn p" id="w-ok">Odrzuć</button>`);
+  $("#w-ok").onclick = async () => { const k = $("#w-kom").value.trim(), b = $("#blad");
+    if (k.length < 3) { b.textContent = "Podaj powód."; b.hidden = false; return; }
+    try { await zapytanie("/rest/v1/rpc/odrzuc_wniosek", { metoda: "POST", body: { p_wniosek_id: Number(id), p_komentarz: k } }); await pobierzCennik(); zamknij(); rysuj(); pokaz("Odrzucono zmianę ceny."); }
+    catch (e) { b.textContent = e.message; b.hidden = false; } };
+}
+
+// ---------------------------------------------------------------- produkt, dostawca, powiazanie z hurtownia
+async function cnPatch(tab, id, zm) {
+  const w = await zapytanie(`/rest/v1/${tab}?id=eq.${encodeURIComponent(id)}&select=id`, { metoda: "PATCH", body: zm, naglowki: { Prefer: "return=representation" } });
+  if (!Array.isArray(w) || w.length !== 1) throw new Error("Baza nie zapisała zmiany (brak uprawnień). Do zapisu potrzebny jest kod MFA.");
+}
+function cnFormProduktu(p) {
+  const nowy = !p; p = p || { rodzaj: "material", jm_bazowa: "szt", aktywny: true, czy_do_ofert: true };
+  otworz(nowy ? "Nowy produkt" : "Edytuj produkt", `<form class="fl" id="form-pr" novalidate>
+   <label>Nazwa *<input id="r-nazwa" value="${esc(p.nazwa || "")}" autocomplete="off"></label>
+   <div class="g2"><label>Kategoria<select id="r-kat"><option value="">— brak —</option>${CN.kat.map(k => `<option value="${esc(k.id)}" ${String(p.kategoria_id) === String(k.id) ? "selected" : ""}>${esc(k.nazwa)}</option>`).join("")}</select></label>
+   <label>Jednostka *<select id="r-jm">${CN.jm.map(j => `<option value="${esc(j.kod)}" ${p.jm_bazowa === j.kod ? "selected" : ""}>${esc(j.kod)} – ${esc(j.opis)}</option>`).join("")}</select></label></div>
+   <div class="g2"><label>Rodzaj<select id="r-rodzaj">${Object.entries(RODZ_PROD).map(([v, t]) => `<option value="${v}" ${p.rodzaj === v ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+   <label id="r-grupa-w">Grupa urządzeń<select id="r-grupa"><option value="">— brak —</option>${Object.entries(GRUPY).map(([v, t]) => `<option value="${v}" ${p.grupa_urzadzen === v ? "selected" : ""}>${t}</option>`).join("")}</select></label></div>
+   <div class="g2"><label>Producent<input id="r-prod" value="${esc(p.producent || "")}"></label><label>EAN<input id="r-ean" inputmode="numeric" value="${esc(p.ean || "")}"></label></div>
+   <label class="chk"><input id="r-oferty" type="checkbox" ${p.czy_do_ofert ? "checked" : ""}><span>Dostępny w ofertach</span></label>
+   <label class="chk"><input id="r-akt" type="checkbox" ${p.aktywny ? "checked" : ""}><span>Aktywny</span></label>
+   <p class="err" id="blad" hidden></p></form>`,
+   `<button class="btn" data-close>Anuluj</button><button class="btn p" id="r-ok">${nowy ? "Dodaj produkt" : "Zapisz zmiany"}</button>`);
+  const gr = () => { $("#r-grupa-w").hidden = $("#r-rodzaj").value !== "urzadzenie"; }; gr(); $("#r-rodzaj").onchange = gr;
+  $("#r-ok").onclick = async () => {
+    const v = id => $("#" + id).value.trim(), b = $("#blad"), bt = $("#r-ok");
+    const r = { nazwa: v("r-nazwa"), kategoria_id: v("r-kat") ? Number(v("r-kat")) : null, jm_bazowa: v("r-jm"), rodzaj: v("r-rodzaj"),
+      grupa_urzadzen: v("r-rodzaj") === "urzadzenie" ? (v("r-grupa") || null) : null, producent: v("r-prod") || null, ean: v("r-ean") || null, czy_do_ofert: $("#r-oferty").checked, aktywny: $("#r-akt").checked };
+    if (r.nazwa.length < 3) { b.textContent = "Podaj nazwę produktu."; b.hidden = false; return; }
+    bt.disabled = true; bt.textContent = "Zapisywanie…";
+    try {
+      if (nowy) await zapytanie("/rest/v1/produkty", { metoda: "POST", body: r, naglowki: { Prefer: "return=minimal" } }); else await cnPatch("produkty", p.id, r);
+      await pobierzCennik(); PROD = null; rysuj();
+      const nw = nowy ? CN.prod.filter(x => x.nazwa === r.nazwa).sort((a, c) => Number(c.id) - Number(a.id))[0] : cnProd(p.id);
+      pokaz(nowy ? "Dodano produkt. Dodaj dostawcę i cenę." : "Zapisano produkt.");
+      if (nw) await cnOtworzProdukt(nw.id); else zamknij();
+    } catch (e) { b.textContent = e.message; b.hidden = false; bt.disabled = false; bt.textContent = nowy ? "Dodaj produkt" : "Zapisz zmiany"; }
+  };
+}
+function cnFormPowiazania(produktId) {
+  const p = cnProd(produktId), zajete = CN.pd.filter(x => String(x.produkt_id) === String(produktId)).map(x => String(x.dostawca_id));
+  const dost = CN.dost.filter(d => d.aktywny && !zajete.includes(String(d.id)));
+  otworz("Dostawca produktu", `<form class="fl" id="form-pd" novalidate><p class="info" style="margin:0"><b>${esc(bezFikc(p.nazwa))}</b> · jednostka ${esc(p.jm_bazowa)}</p>
+   <label>Dostawca *<select id="d-dost">${dost.map(d => `<option value="${esc(d.id)}">${esc(bezFikc(d.nazwa))}</option>`).join("")}</select></label>
+   <div class="g2"><label>Kod u dostawcy *<input id="d-kod" autocomplete="off"></label><label>Jednostka u dostawcy *<select id="d-jm">${CN.jm.map(j => `<option value="${esc(j.kod)}" ${p.jm_bazowa === j.kod ? "selected" : ""}>${esc(j.kod)} – ${esc(j.opis)}</option>`).join("")}</select></label></div>
+   <label>Nazwa u dostawcy *<input id="d-naz" value="${esc(bezFikc(p.nazwa))}"></label>
+   <label>Ile ${esc(p.jm_bazowa)} w 1 jednostce dostawcy *<input id="d-prz" type="number" inputmode="decimal" min="0.0001" step="any" value="1"></label>
+   <p class="note" style="margin:0">Np. rura sprzedawana w sztangach 4 m, a w ofercie w metrach: jednostka dostawcy „szt”, przelicznik 4.</p>
+   <p class="err" id="blad" hidden></p></form>`,
+   `<button class="btn" data-close>Anuluj</button><button class="btn p" id="d-ok" ${dost.length ? "" : "disabled"}>Dodaj</button>`);
+  if (!dost.length) { $("#blad").textContent = "Wszyscy aktywni dostawcy są już przypisani. Dodaj nowego dostawcę w zakładce Dostawcy."; $("#blad").hidden = false; }
+  $("#d-ok").onclick = async () => {
+    const v = id => $("#" + id).value.trim(), b = $("#blad"), bt = $("#d-ok");
+    const r = { produkt_id: Number(produktId), dostawca_id: Number(v("d-dost")), kod_dostawcy: v("d-kod"), nazwa_u_dostawcy: v("d-naz"), jm_dostawcy: v("d-jm"), przelicznik: Number(v("d-prz")) };
+    const bl = []; if (!r.kod_dostawcy) bl.push("Podaj kod u dostawcy."); if (r.nazwa_u_dostawcy.length < 2) bl.push("Podaj nazwę u dostawcy."); if (!(r.przelicznik > 0)) bl.push("Przelicznik musi być większy od zera.");
+    if (bl.length) { b.textContent = bl.join(" "); b.hidden = false; return; }
+    bt.disabled = true; bt.textContent = "Zapisywanie…";
+    try { await zapytanie("/rest/v1/produkty_dostawcow", { metoda: "POST", body: r, naglowki: { Prefer: "return=minimal" } });
+      await pobierzCennik(); rysuj(); pokaz("Dodano dostawcę. Wpisz teraz cenę."); await cnOtworzProdukt(produktId); }
+    catch (e) { b.textContent = e.status === 409 ? "Ten kod jest już przypisany u tego dostawcy." : e.message; b.hidden = false; bt.disabled = false; bt.textContent = "Dodaj"; }
+  };
+}
+function cnFormDostawcy(d) {
+  const nowy = !d; d = d || { aktywny: true, rabat_domyslny_proc: 0 };
+  const ile = nowy ? 0 : CN.pd.filter(x => String(x.dostawca_id) === String(d.id)).length;
+  otworz(nowy ? "Nowy dostawca" : bezFikc(d.nazwa), `<form class="fl" id="form-ds" novalidate>
+   <label>Nazwa hurtowni *<input id="s-nazwa" value="${esc(d.nazwa || "")}"></label>
+   <div class="g2"><label>NIP<input id="s-nip" inputmode="numeric" value="${esc(d.nip || "")}"></label><label>Rabat domyślny (%)<input id="s-rabat" type="number" inputmode="decimal" min="0" max="100" step="0.01" value="${esc(d.rabat_domyslny_proc ?? 0)}"></label></div>
+   <label class="chk"><input id="s-akt" type="checkbox" ${d.aktywny ? "checked" : ""}><span>Aktywny</span></label>
+   ${nowy ? "" : `<p class="note" style="margin:0">Przypisanych produktów: ${ile}.</p>`}<p class="err" id="blad" hidden></p></form>`,
+   `<button class="btn" data-close>Anuluj</button><button class="btn p" id="s-ok" ${aal2() ? "" : "disabled title=\"Wymaga kodu MFA\""}>${nowy ? "Dodaj dostawcę" : "Zapisz zmiany"}</button>`);
+  $("#s-ok").onclick = async () => {
+    const v = id => $("#" + id).value.trim(), b = $("#blad"), bt = $("#s-ok");
+    const r = { nazwa: v("s-nazwa"), nip: v("s-nip").replace(/\D/g, "") || null, rabat_domyslny_proc: Number(v("s-rabat") || 0), aktywny: $("#s-akt").checked };
+    const bl = []; if (r.nazwa.length < 2) bl.push("Podaj nazwę."); if (r.nip && r.nip.length !== 10) bl.push("NIP ma 10 cyfr."); if (!(r.rabat_domyslny_proc >= 0 && r.rabat_domyslny_proc <= 100)) bl.push("Rabat 0–100%.");
+    if (bl.length) { b.textContent = bl.join(" "); b.hidden = false; return; }
+    bt.disabled = true; bt.textContent = "Zapisywanie…";
+    try { if (nowy) await zapytanie("/rest/v1/dostawcy", { metoda: "POST", body: r, naglowki: { Prefer: "return=minimal" } }); else await cnPatch("dostawcy", d.id, r);
+      await pobierzCennik(); zamknij(); rysuj(); pokaz(nowy ? "Dodano dostawcę: " + r.nazwa : "Zapisano dostawcę."); }
+    catch (e) { b.textContent = e.message; b.hidden = false; bt.disabled = false; bt.textContent = nowy ? "Dodaj dostawcę" : "Zapisz zmiany"; }
+  };
+}
+
+document.addEventListener("click", e => {
+  const g = s => e.target.closest(s);
+  let x;
+  if ((x = g("[data-cn-zakl]"))) { cnZakl = x.dataset.cnZakl; return rysuj(); }
+  if ((x = g("[data-cn-prod]"))) return cnOtworzProdukt(x.dataset.cnProd);
+  if ((x = g("[data-cn-dost]"))) return cnFormDostawcy(CN.dost.find(d => String(d.id) === x.dataset.cnDost));
+  if ((x = g("[data-cn-cena]")) && !x.disabled) return cnFormCeny(x.dataset.cnCena);
+  if ((x = g("[data-cn-dodaj-pd]")) && !x.disabled) return cnFormPowiazania(x.dataset.cnDodajPd);
+  if ((x = g("[data-cn-edytuj-prod]")) && !x.disabled) return cnFormProduktu(cnProd(x.dataset.cnEdytujProd));
+  if ((x = g("[data-cn-nowy-prod]")) && !x.disabled) return cnFormProduktu();
+  if ((x = g("[data-cn-nowy-dost]")) && !x.disabled) return cnFormDostawcy();
+  if ((x = g("[data-cn-zatw]")) && !x.disabled) { x.disabled = true; return cnDecyzja(x.dataset.cnZatw, true); }
+  if ((x = g("[data-cn-odrzuc]")) && !x.disabled) return cnDecyzja(x.dataset.cnOdrzuc, false);
+});
+document.addEventListener("change", e => { if (e.target.id === "cn-kat") { cnKat = e.target.value; rysuj(); } });
 
 function start() {
   const b = bladKonfiguracji();

@@ -161,3 +161,20 @@ main{padding:28px clamp(16px,3.5vw,44px) 40px;max-width:1240px;width:100%}
 .lista-wyb{min-height:150px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:6px;font-size:15px}
 @media(max-width:700px){.row-of{grid-template-columns:minmax(0,1fr) auto}.row-of .nr,.row-of .tag{display:none}.row-poz{grid-template-columns:minmax(0,1fr) auto}.row-poz .nr,.row-poz .tag{display:none}.lh-of{display:none}}
 
+/* cennik */
+.row-cn,.lh-cn{grid-template-columns:minmax(0,1.7fr) minmax(0,1fr) auto minmax(0,9em)}
+.row-cn .kw small{font-weight:400;color:var(--mut)}
+.row-wn{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:14px;padding:12px 16px;border-top:1px solid var(--line)}
+.row-wn .who small{display:block;color:var(--mut);font-size:13px}
+.row-wn .kw{text-align:right;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
+.row-wn .kw small{display:block;font-weight:400;color:var(--mut)}.row-wn .kw s{color:var(--mut);font-weight:400}
+.sel{border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:9px 10px;font:inherit;font-size:14px;max-width:100%}
+.pd-h{font-size:16px;margin:18px 0 8px}
+.pd-blok{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:0 0 10px}
+.pd-gl{display:flex;gap:10px;align-items:flex-start;justify-content:space-between}.pd-gl small{display:block;color:var(--mut);font-size:13px;margin-top:2px}
+.pd-gl .btn{white-space:nowrap;flex:none}
+.pd-akt{margin:8px 0 4px;font-weight:600;font-variant-numeric:tabular-nums}.pd-akt small{font-weight:400;color:var(--mut)}
+.hist{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums;margin-top:6px}
+.hist th{text-align:left;color:var(--mut);font-weight:500;padding:4px 6px 4px 0;border-bottom:1px solid var(--line)}
+.hist td{padding:5px 6px 5px 0;border-bottom:1px solid var(--line)}
+@media(max-width:700px){.row-cn{grid-template-columns:minmax(0,1fr) auto}.row-cn .c,.row-cn .tag,.lh-cn{display:none}.row-wn{grid-template-columns:minmax(0,1fr) auto}.row-wn .akcje{grid-column:1/-1}.hist th:nth-child(5),.hist td:nth-child(5){display:none}}
